@@ -1,8 +1,10 @@
-"""Reproduction tests for the paging / sorting defects D3, D4 and D12.
+"""Tests for the paging / sorting defects D3, D4 and D12.
 
-Each test is ``xfail(strict=True)``: it fails on the current code for the
-documented reason and must be un-marked in the commit that fixes the defect
-(a strict xfail that starts passing breaks the run, which forces that).
+D3 and D12 are fixed and run as regression tests; the root cause of each is
+recorded in the test's docstring. D4 (invalid limit / offset / sort values) is
+not fixed yet: its test stays ``xfail(strict=True)`` and must be un-marked in
+the commit that fixes it (a strict xfail that starts passing breaks the run,
+which forces that).
 
 ``keepstack`` is never imported at module level (see ``tests/conftest.py``).
 """
@@ -36,18 +38,18 @@ def _active_total() -> int:
 
 # --------------------------------------------------------------------------- D3
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="D3: with a keyword, search() orders by bm25(asset_fts) and ignores "
-    "`sort` (search.py: order = bm25(...) if q.strip() else SORTS[sort]), so "
-    "sort=newest/oldest do not follow created_at",
-)
 @pytest.mark.parametrize(
     "sort, direction", [("newest", "DESC"), ("oldest", "ASC")], ids=["newest", "oldest"]
 )
 def test_keyword_search_honours_sort(scenario, client, auth, sort, direction):
-    # One case per direction so that each fails (now) and passes (after the fix)
-    # on its own; a single test would stop at the first failing assertion.
+    """Regression for D3: a keyword search follows the requested ``sort``.
+
+    Historical defect: with a keyword, search() ordered by bm25(asset_fts) and
+    ignored `sort` (search.py: order = bm25(...) if q.strip() else SORTS[sort]),
+    so sort=newest/oldest did not follow created_at. Expected: created_at then
+    id, in the direction of the sort.
+    """
+    # One case per direction so that each is reported on its own.
     expected = _harbor_expected(direction)
     # Sanity: the matched set is the 23 active harbor assets from the design.
     assert len(expected) == 23
@@ -86,14 +88,15 @@ def test_invalid_paging_params_rejected(scenario, client, auth, params):
 
 # -------------------------------------------------------------------------- D12
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="D12: offset has no upper bound and is bound straight into SQLite; "
-    "values >= 2**63 raise OverflowError (int too large to convert to SQLite "
-    "INTEGER) -> HTTP 500 instead of 200 with empty items",
-)
 @pytest.mark.parametrize("offset", [2**63, 2**64, 10**30], ids=["2**63", "2**64", "10**30"])
 def test_huge_offset_returns_empty_page(scenario, client, auth, offset):
+    """Regression for D12: a huge offset returns an empty page, not HTTP 500.
+
+    Historical defect: offset had no upper bound and was bound straight into
+    SQLite; values >= 2**63 raised OverflowError (int too large to convert to
+    SQLite INTEGER) -> HTTP 500. Expected: HTTP 200 with empty items and the
+    real total.
+    """
     expected_total = _active_total()
     assert expected_total == 48
 
