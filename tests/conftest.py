@@ -81,6 +81,21 @@ def isolated_db(isolation, tmp_path):
 
 
 @pytest.fixture
+def scenario(isolated_db):
+    """The deterministic 50-asset quiz scenario, loaded into ``isolated_db``.
+
+    Function-scoped on purpose: no module/session cache, so state restoration
+    is inherited entirely from ``isolated_db``. Images are not written
+    (``with_images=False``); build one directly if a test needs them.
+    Returns the ``ScenarioIndex``.
+    """
+    from keepstack.db import get_conn
+    from keepstack.seed_quiz import build_scenario
+
+    return build_scenario(get_conn(), with_images=False)
+
+
+@pytest.fixture
 def client(isolated_db):
     """TestClient started as a context manager (runs startup, creates admin).
 
