@@ -9,8 +9,9 @@ const state = { token: localStorage.getItem("keepstack_token"), user: null };
 const view = {
   q: "", collectionId: null, include: [], exclude: [], media: null,
   sort: "newest", pageSize: 24, page: 1,
-  status: "idle",            // idle | loading | ready | error (rendered by task 10)
+  status: "idle",            // idle | loading | ready | error (drawn by renderStatus)
   total: 0, items: [], error: null,
+  exporting: false,          // set by the CSV export (task 12); disables the export button
   collections: [],           // dropdown options, filled by task 9.4
 };
 
@@ -20,8 +21,9 @@ async function api(path, opts = {}) {
   if (state.token) headers["Authorization"] = "Bearer " + state.token;
   if (opts.json) { headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(opts.json); }
   const res = await fetch(path, { ...opts, headers });
-  if (res.status === 401) { logout(); throw new Error("unauthorised"); }
-  if (!res.ok) { const t = await res.text(); throw new Error(t || res.statusText); }
+  if (res.status === 401) { logout(); throw Object.assign(new Error("unauthorised"), { status: 401 }); }
+  // `status` lets friendlyError() build a message without echoing the response body.
+  if (!res.ok) { const t = await res.text(); throw Object.assign(new Error(t || res.statusText), { status: res.status }); }
   return res.headers.get("content-type")?.includes("json") ? res.json() : res;
 }
 
@@ -181,7 +183,18 @@ function syncFilterBar() {
 }
 
 const totalPages = () => Math.max(1, Math.ceil(view.total / view.pageSize));
-const friendlyError = (e) => (e && e.message) || String(e);
+// Turns a failed list request into a short Chinese sentence. Only the HTTP status number is used;
+// the response body (which may be HTML from a proxy or a 500 page) is never shown.
+function friendlyError(e) {
+  const st = e && Number.isInteger(e.status) ? e.status : null;
+  if (st === 401) return "登录已过期，请重新登录";
+  if (st === 403) return "没有权限查看素材列表（HTTP 403）";
+  if (st === 400 || st === 422) return `筛选条件无效（HTTP ${st}），请调整后重试`;
+  if (st === 429) return "请求过于频繁（HTTP 429），请稍后重试";
+  if (st !== null && st >= 500) return `服务器暂时出错（HTTP ${st}），请稍后重试`;
+  if (st !== null) return `加载失败（HTTP ${st}），请重试`;
+  return "无法加载素材列表，请检查网络后重试";   // network error or an unreadable response
+}
 
 // The one place request parameters are built; the list and the CSV export both call it.
 // Values go through URLSearchParams, never string concatenation.
@@ -206,10 +219,13 @@ async function refresh({ resetPage = false } = {}) {
   inflight?.abort();
   inflight = new AbortController();
   const mine = ++seq;
-  view.status = "loading"; renderToolbar();
+  view.status = "loading"; renderToolbar(); renderStatus();
   try {
     const data = await api("/api/assets?" + buildParams({ paginate: true }), { signal: inflight.signal });
     if (mine !== seq) return;                         // a newer request exists
+    if (!data || typeof data.total !== "number" || !Array.isArray(data.items) || !data.facets) {
+      throw new Error("unexpected response shape");   // e.g. an HTML page served with status 200
+    }
     const pages = Math.max(1, Math.ceil(data.total / view.pageSize));
     if (data.total > 0 && view.page > pages) {        // e.g. the last item of the last page was deleted
       view.page = pages; return refresh();
@@ -220,10 +236,11 @@ async function refresh({ resetPage = false } = {}) {
     renderGrid(data.items);
   } catch (e) {
     if (e.name === "AbortError" || mine !== seq) return;
-    Object.assign(view, { status: "error", error: friendlyError(e) });
-    console.error("list request failed:", e);        // loading/error UI is task 10
+    Object.assign(view, { status: "error", error: friendlyError(e), items: [] });   // conditions and page stay
+    renderGrid([]);                                   // old cards would not match the current conditions
+    console.error("list request failed:", e);
   }
-  renderToolbar();
+  renderToolbar(); renderStatus();
 }
 const loadLibrary = refresh;   // existing call sites (upload, edit, delete) keep working
 
@@ -231,15 +248,43 @@ const loadLibrary = refresh;   // existing call sites (upload, edit, delete) kee
 function renderToolbar() {
   const pages = totalPages();
   $("#result-title").textContent = view.q.trim() ? "搜索结果" : "素材库";
-  $("#result-total").textContent = view.total;
+  $("#result-total").textContent = view.status === "error" ? "—" : view.total;   // stale count is misleading
   $("#page-current").textContent = view.page;
   $("#page-total").textContent = pages;
   $("#btn-prev-page").disabled = view.page <= 1;
   $("#btn-next-page").disabled = view.page >= pages;
 }
 
+// The only place that decides which of loading / error / empty is visible, and whether the export
+// button is usable. Everything here is derived from view.status (+ view.total, view.error).
+//   loading: spinner box; the previous cards stay (dimmed) so the page does not jump
+//   error:   message from friendlyError() and a retry button; conditions and page are untouched
+//   ready:   grid, or the empty state when total is 0
+function renderStatus() {
+  const loading = view.status === "loading";
+  const failed = view.status === "error";
+  const empty = view.status === "ready" && view.total === 0;
+  $("#list-loading").classList.toggle("hidden", !loading);
+  $("#list-error").classList.toggle("hidden", !failed);
+  $("#list-error-msg").textContent = failed ? view.error || "" : "";   // textContent: never parsed as HTML
+  $("#empty").classList.toggle("hidden", !empty);
+  if (empty) {
+    const filtered = activeChips().length > 0;
+    $("#empty-title").textContent = "没有匹配的素材";
+    $("#empty-hint").textContent = filtered ? "请调整筛选条件，或点击“清除全部”。" : "素材库里还没有素材，可以先上传。";
+  }
+  $("#grid").classList.toggle("is-loading", loading);
+  $("#grid").setAttribute("aria-busy", String(loading));
+  updateExportButton();
+}
+
+// The export button is usable only when the rendered list is up to date. Task 12 owns the click
+// handler and the count label; it calls this too when view.exporting changes.
+function updateExportButton() {
+  $("#btn-export-csv").disabled = view.status !== "ready" || view.exporting;
+}
+
 function renderGrid(items) {
-  $("#empty").classList.toggle("hidden", items.length > 0);
   $("#grid").innerHTML = items.map(a => `
     <div class="card" data-uuid="${esc(a.uuid)}">
       <img class="thumb" loading="lazy" src="/api/assets/${esc(a.uuid)}/thumb" alt="${esc(a.alt_text || a.title)}">
