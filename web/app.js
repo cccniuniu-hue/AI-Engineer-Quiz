@@ -278,11 +278,72 @@ function renderStatus() {
   updateExportButton();
 }
 
-// The export button is usable only when the rendered list is up to date. Task 12 owns the click
-// handler and the count label; it calls this too when view.exporting changes.
+// The export button is usable only when the rendered list is up to date. It shows the current match
+// count ("导出 CSV（N）") while the list is ready; during loading / error the count would be stale, so
+// the plain label is shown. exportCsv() calls this whenever view.exporting changes.
 function updateExportButton() {
-  $("#btn-export-csv").disabled = view.status !== "ready" || view.exporting;
+  const btn = $("#btn-export-csv");
+  btn.disabled = view.status !== "ready" || view.exporting;
+  btn.textContent = view.status === "ready" ? `导出 CSV（${view.total}）` : "导出 CSV";
 }
+
+// ---------- CSV export ----------
+// Short reason for a failed export, built from the HTTP status only (the response body is never shown).
+function exportErrorReason(e) {
+  const st = e && Number.isInteger(e.status) ? e.status : null;
+  if (st === 403) return "没有导出权限（HTTP 403）";
+  if (st === 400 || st === 422) return `筛选条件无效（HTTP ${st}）`;
+  if (st === 429) return "请求过于频繁（HTTP 429），请稍后重试";
+  if (st !== null && st >= 500) return `服务器暂时出错（HTTP ${st}）`;
+  if (st !== null) return `HTTP ${st}`;
+  return "无法连接服务器，请检查网络";
+}
+
+// File name from the Content-Disposition header (filename="..." or an unquoted filename=...).
+// Path separators and control characters are removed and leading dots / spaces trimmed so the name
+// cannot point outside the download folder; if nothing usable is left, assets-<local time>.csv is used.
+function exportFilename(res) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const d = new Date();
+  const fallback = `assets-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.csv`;
+  const header = (res.headers && res.headers.get("Content-Disposition")) || "";
+  const m = /filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]+))/i.exec(header);
+  if (!m) return fallback;
+  const name = (m[1] != null ? m[1].replace(/\\(.)/g, "$1") : m[2])
+    .replace(/[\u0000-\u001f\u007f-\u009f\/\\]/g, "")
+    .replace(/^[\s.]+/, "").trim();
+  return name || fallback;
+}
+
+// Downloads every row matching the current conditions. The button is disabled while the request is
+// in flight (and the guard below makes a second click a no-op), so one click sends one request. The
+// bearer token goes in the Authorization header only, never in the URL. A 401 logs the user out
+// without a toast; any other failure shows "导出失败：<reason>" and starts no download.
+async function exportCsv() {
+  if (view.exporting || view.status !== "ready") return;
+  view.exporting = true; updateExportButton();
+  try {
+    const p = buildParams({ paginate: false });
+    p.set("bom", "1");
+    const headers = state.token ? { Authorization: "Bearer " + state.token } : {};
+    const res = await fetch("/api/assets/export.csv?" + p, { headers });
+    if (res.status === 401) { logout(); return; }
+    if (!res.ok) throw Object.assign(new Error("HTTP " + res.status), { status: res.status });
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement("a"), { href: url, download: exportFilename(res) });
+    try { document.body.append(a); a.click(); }
+    finally {
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);   // an immediate revoke can abort the download in Safari
+    }
+  } catch (e) {
+    toast("导出失败：" + exportErrorReason(e), "err");
+    console.error("export request failed:", e);
+  } finally {
+    view.exporting = false; updateExportButton();         // success, failure and 401 all re-enable per list status
+  }
+}
+$("#btn-export-csv").addEventListener("click", exportCsv);
 
 function renderGrid(items) {
   $("#grid").innerHTML = items.map(a => `
