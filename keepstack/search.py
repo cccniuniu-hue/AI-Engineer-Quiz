@@ -166,6 +166,8 @@ def search(
         "items": items,
         "facets": _facets(ACTIVE),
         "mode": mode,
+        "limit": limit,
+        "offset": offset,
     }
 
 
@@ -191,7 +193,14 @@ def _semantic_search(q, media_type, status, limit, offset) -> dict:
         card = _card(dict(r))
         card["score"] = round(score, 4)
         items.append(card)
-    return {"total": len(scored), "items": items, "facets": _facets(status), "mode": "semantic"}
+    return {
+        "total": len(scored),
+        "items": items,
+        "facets": _facets(status),
+        "mode": "semantic",
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 def more_like(asset_id: int, limit: int = 12) -> list[dict]:

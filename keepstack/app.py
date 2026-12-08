@@ -10,7 +10,7 @@ import io
 import ipaddress
 import json
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import (Body, Depends, FastAPI, File, Form, HTTPException, Query,
                      Request, UploadFile)
@@ -25,6 +25,7 @@ from .auth import (authenticate, hash_password, login_locked, make_token,
                    verify_password, verify_token)
 from .config import config
 from .db import get_conn, init_db, transaction
+from .search import MAX_Q_LEN, MAX_TAGS, AssetFilter, normalize_tags
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -173,20 +174,44 @@ async def upload_assets(
     return {"created": results}
 
 
+def asset_filter(
+    q: str = Query("", max_length=MAX_Q_LEN),
+    media_type: Optional[str] = None,
+    tag: list[str] = Query(default=[]),
+    exclude_tag: list[str] = Query(default=[]),
+    collection_id: Optional[int] = None,
+    sort: Literal["newest", "oldest", "name", "largest"] = "newest",
+) -> AssetFilter:
+    """Validate the shared filter query parameters (list and CSV export)."""
+    # Checked by hand (not Query(max_length=)) so the cap does not depend on how
+    # a given FastAPI/pydantic version treats max_length on list parameters.
+    # Values are counted as sent, before de-duplication.
+    for name, values in (("tag", tag), ("exclude_tag", exclude_tag)):
+        if len(values) > MAX_TAGS:
+            raise HTTPException(422, f"At most {MAX_TAGS} '{name}' values are allowed")
+    return AssetFilter(
+        q=q,
+        media_type=(media_type or "").strip() or None,
+        collection_id=collection_id,
+        include_tags=normalize_tags(tag),
+        exclude_tags=normalize_tags(exclude_tag),
+        sort=sort,
+    )
+
+
 @app.get("/api/assets")
 def list_assets(
-    q: str = "",
-    media_type: Optional[str] = None,
-    tag: Optional[str] = None,
-    collection_id: Optional[int] = None,
-    sort: str = "newest",
-    mode: str = "keyword",
-    limit: int = Query(60, le=200),
-    offset: int = 0,
+    f: AssetFilter = Depends(asset_filter),
+    mode: Literal["keyword", "semantic"] = "keyword",
+    limit: int = Query(60, ge=1, le=200),
+    offset: int = Query(0, ge=0),  # no upper bound; find_page short-circuits huge values
     user: dict = Depends(require_user),
 ):
-    return search.search(q=q, media_type=media_type, tag=tag, collection_id=collection_id,
-                         sort=sort, mode=mode, limit=limit, offset=offset)
+    if mode == "semantic" and (f.include_tags or f.exclude_tags or f.collection_id is not None):
+        raise HTTPException(400, "Semantic search does not support tag or collection filters")
+    return search.search(q=f.q, media_type=f.media_type, collection_id=f.collection_id,
+                         include_tags=f.include_tags, exclude_tags=f.exclude_tags,
+                         sort=f.sort, mode=mode, limit=limit, offset=offset)
 
 
 def _get_asset_or_404(uuid: str) -> dict:

@@ -72,6 +72,7 @@ CREATE INDEX IF NOT EXISTS idx_assets_sha    ON assets (sha256);
 CREATE INDEX IF NOT EXISTS idx_assets_status ON assets (status);
 CREATE INDEX IF NOT EXISTS idx_assets_media  ON assets (media_type);
 CREATE INDEX IF NOT EXISTS idx_assets_created ON assets (created_at);
+CREATE INDEX IF NOT EXISTS idx_assets_status_created ON assets (status, created_at, id);
 
 CREATE TABLE IF NOT EXISTS asset_metadata (
     asset_id  INTEGER PRIMARY KEY,
@@ -116,6 +117,7 @@ CREATE TABLE IF NOT EXISTS asset_tags (
     FOREIGN KEY (asset_id) REFERENCES assets (id) ON DELETE CASCADE,
     FOREIGN KEY (tag_id)   REFERENCES tags (id)   ON DELETE CASCADE
 );
+CREATE INDEX IF NOT EXISTS idx_asset_tags_tag ON asset_tags (tag_id, asset_id);
 
 CREATE TABLE IF NOT EXISTS collections (
     id          INTEGER PRIMARY KEY,
