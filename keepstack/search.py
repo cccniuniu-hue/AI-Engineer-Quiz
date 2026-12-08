@@ -131,6 +131,40 @@ def find_page(f: AssetFilter, limit: int, offset: int) -> tuple[int, list[dict]]
     return total, [_card(dict(r)) for r in rows]
 
 
+# Tags are fetched in the same statement (correlated sub-query) to avoid N+1.
+# char(31) (unit separator) cannot appear in a normalised tag name.
+_TAGS_SQL = (
+    "(SELECT group_concat(t.name, char(31)) FROM asset_tags at "
+    "JOIN tags t ON t.id = at.tag_id WHERE at.asset_id = a.id)"
+)
+_EXPORT_TEXT_COLS = ("uuid", "title", "description", "filename", "media_type", "created_at")
+
+
+def export_rows(f: AssetFilter) -> list[dict]:
+    """Return every row matching ``f`` (no paging) for CSV export.
+
+    Uses the same ``build_where`` and ``ORDER BY`` as :func:`find_page`, so the
+    ``uuid`` sequence equals walking all pages. NULL text columns become ``""``;
+    ``tags`` is a sorted ``list[str]``.
+    """
+    built = build_where(f)
+    if built is None:
+        return []
+    where, params = built
+    cur = get_conn().execute(
+        "SELECT a.uuid, a.title, a.description, a.filename, a.media_type, a.created_at, "
+        f"{_TAGS_SQL} AS tag_names FROM assets a WHERE {where} ORDER BY {SORTS[f.sort]}",
+        params,
+    )
+    out: list[dict] = []
+    for r in cur:
+        names = sorted(r["tag_names"].split("\x1f")) if r["tag_names"] else []
+        row = {k: (r[k] or "") for k in _EXPORT_TEXT_COLS}
+        row["tags"] = names
+        out.append(row)
+    return out
+
+
 def search(
     *,
     q: str = "",

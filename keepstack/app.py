@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import ipaddress
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -19,6 +20,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, ingest, search, standards, storage, thumbnails
+from . import export as export_mod
 from .audit import log, now_iso
 from .auth import (authenticate, hash_password, login_locked, make_token,
                    note_login_failure, note_login_success, role_at_least,
@@ -212,6 +214,29 @@ def list_assets(
     return search.search(q=f.q, media_type=f.media_type, collection_id=f.collection_id,
                          include_tags=f.include_tags, exclude_tags=f.exclude_tags,
                          sort=f.sort, mode=mode, limit=limit, offset=offset)
+
+
+# Must be declared before /api/assets/{uuid}, or {uuid} would capture "export.csv".
+@app.get("/api/assets/export.csv")
+def export_assets(
+    f: AssetFilter = Depends(asset_filter),
+    mode: Literal["keyword", "semantic"] = "keyword",
+    bom: bool = False,
+    user: dict = Depends(require_user),
+) -> Response:
+    # limit / offset are not declared here, so FastAPI ignores them if sent.
+    if mode == "semantic":
+        raise HTTPException(400, "Export supports keyword search only")
+    # Render the whole body before responding: a failure surfaces as an error
+    # status instead of a truncated 200.
+    body = export_mod.render_csv(search.export_rows(f), bom=bom)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="assets-{stamp}.csv"',
+                 "Cache-Control": "no-store"},
+    )
 
 
 def _get_asset_or_404(uuid: str) -> dict:
