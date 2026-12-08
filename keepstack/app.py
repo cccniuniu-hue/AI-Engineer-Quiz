@@ -356,13 +356,17 @@ def add_tag(uuid: str, request: Request, body: dict = Body(...),
     return {"ok": True}
 
 
-@app.delete("/api/assets/{uuid}/tags/{name}")
+# `{name:path}` so tags containing "/" (e.g. "a/b", sent as a%2Fb) can be removed.
+# It must stay the last path segment; no route may follow /tags/{name}.
+@app.delete("/api/assets/{uuid}/tags/{name:path}")
 def remove_tag(uuid: str, name: str, user: dict = Depends(require_role("contributor"))):
     a = _get_asset_or_404(uuid)
+    # Same normalisation as add_tag.
+    name = name.strip().lower()
     with transaction() as conn:
         conn.execute(
             "DELETE FROM asset_tags WHERE asset_id = ? AND tag_id = "
-            "(SELECT id FROM tags WHERE name = ?)", (a["id"], name.lower()))
+            "(SELECT id FROM tags WHERE name = ?)", (a["id"], name))
     ingest.reindex_fts(a["id"])
     return {"ok": True}
 
