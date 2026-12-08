@@ -17,10 +17,18 @@ const view = {
 
 // ---------- API helper ----------
 async function api(path, opts = {}) {
-  const headers = opts.headers || {};
+  // Build a fresh init object; the caller's opts and headers are never mutated. `json` is not a
+  // fetch option, so it is dropped. Browsers reject a GET/HEAD request that has a body, so a JSON
+  // request without an explicit method is sent as POST (explicit methods such as PATCH are kept).
+  const { json, ...init } = opts;
+  const headers = { ...(opts.headers || {}) };
   if (state.token) headers["Authorization"] = "Bearer " + state.token;
-  if (opts.json) { headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(opts.json); }
-  const res = await fetch(path, { ...opts, headers });
+  if (json) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(json);
+    if (!init.method) init.method = "POST";
+  }
+  const res = await fetch(path, { ...init, headers });
   if (res.status === 401) { logout(); throw Object.assign(new Error("unauthorised"), { status: 401 }); }
   // `status` lets friendlyError() build a message without echoing the response body.
   if (!res.ok) { const t = await res.text(); throw Object.assign(new Error(t || res.statusText), { status: res.status }); }
