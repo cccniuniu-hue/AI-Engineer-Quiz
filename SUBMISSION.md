@@ -9,10 +9,10 @@
 | Fork | https://github.com/cccniuniu-hue/AI-Engineer-Quiz （上游 Qiyin-Tech/AI-Engineer-Quiz） |
 | 分支 | `feature/quiz-filter-sort-export` |
 | 基线 SHA（上游 `main`，收到题目时的版本） | `3aa137ccde6f981981582f6f71b81448c72a9dab` |
-| 实现完成 SHA（含 D13 修复，在本文档提交之前） | `4cb9ae0756c8e1bea28ea25a834dff084806ae66` |
-| 最终 commit SHA | 本文档所在提交之后的分支 HEAD。文档不能引用自己的 SHA，请用 `git rev-parse origin/feature/quiz-filter-sort-export` 或 GitHub 分支页获取；推送后的交付消息里会给出同一个值 |
-| 访问方式 | 公开仓库，无需凭据：`git clone https://github.com/cccniuniu-hue/AI-Engineer-Quiz.git && git checkout feature/quiz-filter-sort-export` |
-| 提交历史 | 未 squash，保留上游全部历史（基线 `3aa137c` 及之前的提交未改动）。实现提交 13 个 + 本文档提交（`git log --oneline 3aa137c..HEAD`） |
+| 实现完成 SHA（含 D13 修复，在两个文档提交之前） | `4cb9ae0756c8e1bea28ea25a834dff084806ae66` |
+| 最终 commit SHA | 最后一个文档提交之后的分支 HEAD。文档不能引用自己的 SHA，请用 `git rev-parse origin/feature/quiz-filter-sort-export` 或 GitHub 分支页获取；推送后的交付消息里会给出同一个值 |
+| 访问方式 | 公开仓库，无需凭据：`git clone https://github.com/cccniuniu-hue/AI-Engineer-Quiz.git && cd AI-Engineer-Quiz && git checkout feature/quiz-filter-sort-export` |
+| 提交历史 | 未 squash，保留上游全部历史（基线 `3aa137c` 及之前的提交未改动）。实现提交 13 个 + 文档提交（`git log --oneline 3aa137c..HEAD`，共 15 个提交：13 个实现 + 2 个文档提交，下方只列出 13 个实现提交） |
 
 ```
 4cb9ae0 fix(web): 修复 api() 仅传 json 时未默认使用 POST 的问题
@@ -98,7 +98,7 @@ curl -s "$BASE/api/assets/export.csv?$Q&sort=newest" -H "Authorization: Bearer $
 
 ### 4.1 环境
 
-macOS（Apple M1，8 核，16 GiB），Python **3.12.16**，SQLite 3.54.1，fastapi 0.165.2，pydantic 2.14.4，starlette 1.10.0，httpx 0.29.0，pytest 9.2.0，Pillow 13.0.0。本机没有 tesseract 和本地视觉模型，没有 `uv`，没有 Python 3.10。
+macOS（Apple M1，8 核，16 GiB），Python **3.12.16**，SQLite 3.54.1，fastapi 0.165.2，pydantic 2.14.4，starlette 1.10.0，httpx 0.29.0，pytest 9.2.0，Pillow 13.0.0。本机没有 tesseract 和本地视觉模型，没有 `uv`，没有 Python 3.10。Python 3.10.22 与带 tesseract 的环境见 4.5 的 GitHub Actions CI 结果。
 
 ### 4.2 自动化测试
 
@@ -109,7 +109,7 @@ macOS（Apple M1，8 核，16 GiB），Python **3.12.16**，SQLite 3.54.1，fast
 | 基线（`tests/test_core.py`，上游） | 22 | 2 | 0 | 0 |
 | 现在（全部） | **1657** | **2** | 0 | 0 |
 
-现在共收集 1659 个用例，耗时 51.93 s，3 条 deprecation 警告（FastAPI `on_event`、Starlette `httpx`）。2 个 skipped 与基线相同（无本地视觉模型 `test_core.py:322`、无 tesseract `test_core.py:348`），CI 安装了 tesseract，OCR 用例在 CI 中真实运行。新增用例 1635 个：
+现在共收集 1659 个用例，耗时 51.93 s，3 条 deprecation 警告（FastAPI `on_event`、Starlette `httpx`）。2 个 skipped 与基线相同（无本地视觉模型 `test_core.py:322`、无 tesseract `test_core.py:348`），CI 安装了 tesseract，OCR 用例在 CI 中真实运行并通过（见 4.5）。新增用例 1635 个：
 
 | 文件 | 用例数 | 覆盖 |
 | --- | ---: | --- |
@@ -176,14 +176,27 @@ b74d0fb1-32e7-4629-8fad-c1a606cb0fb3,Harbor answer tie 1,Waterfront scene,h04.jp
 9a1de644-815e-46d1-bb8f-aa1837f8a88b,Harbor answer old,Waterfront scene,h03.pdf,document,approved|campaign,2026-01-01T00:16:40+00:00
 ```
 
-### 4.5 未在本机验证的部分
+### 4.5 GitHub Actions CI 实测与未覆盖项
+
+下表是在 Fork 内部 PR 上触发的 GitHub Actions 对提交 `83ba1c8` 的实测结果。该提交是第一个文档提交，相对最后一个实现提交 `4cb9ae0` 只多了 `SUBMISSION.md`，代码相同；本次文档提交同样只改 `SUBMISSION.md`。两个任务一次性通过。
+
+| 任务 | Python | 系统 | tesseract | 结果 | 耗时 |
+| --- | --- | --- | --- | --- | --- |
+| `CI / test (3.10)` | 3.10.22 | ubuntu-latest | 已安装 tesseract-ocr | 1658 passed, 1 skipped, 4 warnings | 64.56 s |
+| `CI / test (3.12)` | 3.12.16 | ubuntu-latest | 已安装 tesseract-ocr | 1658 passed, 1 skipped, 3 warnings | 64.41 s |
+
+结论：Python 3.10 与 3.12 在 ubuntu-latest 上全部通过，真实 tesseract OCR 用例（`test_core.py:348`）在两个版本下都已执行并通过。仅剩的 1 个 skipped 是本地 CLIP 视觉模型用例（`test_core.py:322`），因为没有安装模型，与本改动无关，属于范围外。
+
+数字对照：本机 1657 passed / 2 skipped，CI 1658 passed / 1 skipped，差异就是 OCR 用例（本机无 tesseract 所以 skipped，CI 中通过）。
+
+CI 配置的改动只有一行：依赖安装改为 `python -m pip install -e '.[dev]'`（原来缺 `httpx`）；触发条件、`ubuntu-latest`、Python 3.10 / 3.12 矩阵、tesseract 安装步骤均未变。
+
+仍未覆盖的项：
 
 | 项 | 说明 |
 | --- | --- |
-| CI（GitHub Actions） | 未在本机运行。CI 改动只有一行：依赖安装改为 `python -m pip install -e '.[dev]'`（原来缺 `httpx`）；触发条件、`ubuntu-latest`、Python 3.10 / 3.12 矩阵、tesseract 安装步骤均未变 |
-| Python 3.10 | 没有 3.10 解释器。对全部 31 个已跟踪 `*.py` 用 `ast.parse(..., feature_version=(3, 10))` 检查语法，0 失败；该检查只覆盖语法，3.10 的标准库行为依赖 CI 矩阵 |
-| tesseract / 本地视觉模型 | 本机未安装，对应 2 个用例 skipped |
 | 前端 | 无自动化测试；第 11 节手工清单已由提交者在真实浏览器里执行，12 项全部通过 |
+| 本地 CLIP 视觉模型 | 本机与 CI 均未安装，对应 1 个用例 skipped（范围外） |
 
 ## 5. 功能与接口说明
 
@@ -300,7 +313,7 @@ D13 修复后 `api()` 在给出 `json` 且无 `method` 时默认 `POST`，显式
 | 侧栏统计为全库 | 侧栏标签 / 类型数字不随筛选变化，已标注 |
 | 集合 `asset_count` 含已删除成员 | 见 8.2 |
 | 范围外 | 列表与导出不支持日期筛选和 `status` 筛选；语义搜索不支持新筛选 |
-| 未在 Python 3.10 与带 tesseract 的环境运行 | 只做了语法检查，交给 CI 矩阵；CI 本身未在本机验证 |
+| 本地 CLIP 视觉模型未安装 | Python 3.10 / 3.12 与真实 tesseract OCR 已通过 GitHub Actions CI 验证（见 4.5）；仅本地 CLIP 视觉模型未在本机与 CI 中安装（范围外） |
 
 **未完成项：** 除上述限制外没有。手工验证清单（第 11 节）12 项已全部执行并通过。
 
