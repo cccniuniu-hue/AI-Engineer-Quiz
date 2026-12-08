@@ -9,8 +9,9 @@ from __future__ import annotations
 import io
 import ipaddress
 import json
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import (Body, Depends, FastAPI, File, Form, HTTPException, Query,
                      Request, UploadFile)
@@ -19,12 +20,14 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, ingest, search, standards, storage, thumbnails
+from . import export as export_mod
 from .audit import log, now_iso
 from .auth import (authenticate, hash_password, login_locked, make_token,
                    note_login_failure, note_login_success, role_at_least,
                    verify_password, verify_token)
 from .config import config
 from .db import get_conn, init_db, transaction
+from .search import MAX_Q_LEN, MAX_TAGS, AssetFilter, normalize_tags
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -173,21 +176,67 @@ async def upload_assets(
     return {"created": results}
 
 
+def asset_filter(
+    q: str = Query("", max_length=MAX_Q_LEN),
+    media_type: Optional[str] = None,
+    tag: list[str] = Query(default=[]),
+    exclude_tag: list[str] = Query(default=[]),
+    collection_id: Optional[int] = None,
+    sort: Literal["newest", "oldest", "name", "largest"] = "newest",
+) -> AssetFilter:
+    """Validate the shared filter query parameters (list and CSV export)."""
+    # Checked by hand (not Query(max_length=)) so the cap does not depend on how
+    # a given FastAPI/pydantic version treats max_length on list parameters.
+    # Values are counted as sent, before de-duplication.
+    for name, values in (("tag", tag), ("exclude_tag", exclude_tag)):
+        if len(values) > MAX_TAGS:
+            raise HTTPException(422, f"At most {MAX_TAGS} '{name}' values are allowed")
+    return AssetFilter(
+        q=q,
+        media_type=(media_type or "").strip() or None,
+        collection_id=collection_id,
+        include_tags=normalize_tags(tag),
+        exclude_tags=normalize_tags(exclude_tag),
+        sort=sort,
+    )
+
+
 @app.get("/api/assets")
 def list_assets(
-    q: str = "",
-    media_type: Optional[str] = None,
-    tag: Optional[str] = None,
-    collection_id: Optional[int] = None,
-    status: str = "active",
-    sort: str = "newest",
-    mode: str = "keyword",
-    limit: int = Query(60, le=200),
-    offset: int = 0,
+    f: AssetFilter = Depends(asset_filter),
+    mode: Literal["keyword", "semantic"] = "keyword",
+    limit: int = Query(60, ge=1, le=200),
+    offset: int = Query(0, ge=0),  # no upper bound; find_page short-circuits huge values
     user: dict = Depends(require_user),
 ):
-    return search.search(q=q, media_type=media_type, tag=tag, collection_id=collection_id,
-                         status=status, sort=sort, mode=mode, limit=limit, offset=offset)
+    if mode == "semantic" and (f.include_tags or f.exclude_tags or f.collection_id is not None):
+        raise HTTPException(400, "Semantic search does not support tag or collection filters")
+    return search.search(q=f.q, media_type=f.media_type, collection_id=f.collection_id,
+                         include_tags=f.include_tags, exclude_tags=f.exclude_tags,
+                         sort=f.sort, mode=mode, limit=limit, offset=offset)
+
+
+# Must be declared before /api/assets/{uuid}, or {uuid} would capture "export.csv".
+@app.get("/api/assets/export.csv")
+def export_assets(
+    f: AssetFilter = Depends(asset_filter),
+    mode: Literal["keyword", "semantic"] = "keyword",
+    bom: bool = False,
+    user: dict = Depends(require_user),
+) -> Response:
+    # limit / offset are not declared here, so FastAPI ignores them if sent.
+    if mode == "semantic":
+        raise HTTPException(400, "Export supports keyword search only")
+    # Render the whole body before responding: a failure surfaces as an error
+    # status instead of a truncated 200.
+    body = export_mod.render_csv(search.export_rows(f), bom=bom)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="assets-{stamp}.csv"',
+                 "Cache-Control": "no-store"},
+    )
 
 
 def _get_asset_or_404(uuid: str) -> dict:
@@ -307,13 +356,17 @@ def add_tag(uuid: str, request: Request, body: dict = Body(...),
     return {"ok": True}
 
 
-@app.delete("/api/assets/{uuid}/tags/{name}")
+# `{name:path}` so tags containing "/" (e.g. "a/b", sent as a%2Fb) can be removed.
+# It must stay the last path segment; no route may follow /tags/{name}.
+@app.delete("/api/assets/{uuid}/tags/{name:path}")
 def remove_tag(uuid: str, name: str, user: dict = Depends(require_role("contributor"))):
     a = _get_asset_or_404(uuid)
+    # Same normalisation as add_tag.
+    name = name.strip().lower()
     with transaction() as conn:
         conn.execute(
             "DELETE FROM asset_tags WHERE asset_id = ? AND tag_id = "
-            "(SELECT id FROM tags WHERE name = ?)", (a["id"], name.lower()))
+            "(SELECT id FROM tags WHERE name = ?)", (a["id"], name))
     ingest.reindex_fts(a["id"])
     return {"ok": True}
 
