@@ -12,6 +12,7 @@
   --text: #1d2433;
   --muted: #64708a;
   --danger: #c73553;
+  --danger-dim: rgba(199, 53, 83, 0.10);
   --ok: #178a5e;
 
   /* spacing scale (multiples of 8) */
@@ -49,6 +50,9 @@ button, input, select { font-family: inherit; font-size: inherit; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn-ghost:hover { background: var(--base-2); color: var(--text); }
 .btn-danger { color: var(--danger); border-color: var(--base-3); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn:disabled:hover { background: var(--base-2); }
+.btn-ghost:disabled:hover { background: transparent; color: var(--muted); }
 
 /* ---------- login ---------- */
 .login-wrap { min-height: 100vh; display: grid; place-items: center; padding: var(--s3); }
@@ -114,19 +118,65 @@ button, input, select { font-family: inherit; font-size: inherit; }
 .facet-group li:hover { background: var(--base-2); }
 .facet-group li.active { background: var(--accent-dim); color: var(--accent); }
 .facet-group li .count { color: var(--muted); font-size: 12px; }
+/* sits directly under the h4 (which has a 16px bottom margin) */
+.facet-note { margin: calc(var(--s1) * -1) 0 var(--s1); font-size: 12px; color: var(--muted); }
 
 /* ---------- content ---------- */
 .content { padding: var(--s4); overflow: auto; }
 .view-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s3); gap: var(--s2); }
 .view-head h2 { margin: 0; font-size: 22px; }
 .view-controls { display: flex; align-items: center; gap: var(--s2); }
-.view-controls select, .table select {
+.view-controls select, .table select, .filter-field select {
   background: var(--base-1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%2364708a' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 12px center;
   border: 1px solid var(--base-3); color: var(--text); border-radius: var(--radius-sm);
   padding: var(--s1) var(--s4) var(--s1) var(--s2); appearance: none; -webkit-appearance: none; cursor: pointer;
 }
 .chip { background: var(--accent-dim); color: var(--accent); padding: 6px var(--s2); border-radius: 999px; font-size: 13px; cursor: pointer; }
 .chip::after { content: " \00d7"; }
+
+/* ---------- filter bar (Library) ---------- */
+.filter-bar {
+  background: var(--base-1); border: 1px solid var(--base-3); border-radius: var(--radius);
+  padding: var(--s2) var(--s3); margin-bottom: var(--s3); display: flex; flex-direction: column; gap: var(--s2);
+}
+.filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--s2); }
+.filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.filter-field label { font-size: 12px; color: var(--muted); }
+.filter-field select, .filter-field input { width: 100%; min-width: 0; }
+.filter-field input {
+  background: var(--base-0); border: 1px solid var(--base-3); color: var(--text);
+  padding: var(--s1) var(--s2); border-radius: var(--radius-sm);
+}
+.filter-field select:focus-visible, .filter-field input:focus-visible,
+.filter-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.filter-hint { margin: 0; font-size: 13px; color: var(--danger); }
+.filter-active { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.filter-active-label { font-size: 12px; color: var(--muted); }
+/* the chip list shows a placeholder while no condition is active (keep the element free of whitespace) */
+.chip-list { display: flex; flex-wrap: wrap; gap: var(--s1); flex: 1; min-width: 0; }
+.chip-list:empty::before { content: "无"; color: var(--muted); font-size: 13px; }
+/* one removable chip per active condition; the whole chip is the remove button */
+.filter-chip {
+  background: var(--accent-dim); color: var(--accent); border: 0; border-radius: 999px;
+  padding: 6px var(--s2); font-size: 13px; cursor: pointer; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.filter-chip::after { content: " \00d7"; }
+.filter-chip:hover { background: rgba(77, 104, 214, 0.2); }
+.filter-chip.exclude { background: var(--danger-dim); color: var(--danger); }
+.filter-chip.exclude:hover { background: rgba(199, 53, 83, 0.2); }
+
+/* results header: title + "共 N 条匹配 · 第 X / Y 页", pager, export */
+.result-head { flex-wrap: wrap; align-items: flex-end; }
+.result-summary { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.result-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.pager { display: flex; gap: var(--s1); }
+
+/* loading / error states above the grid */
+.state-box { padding: var(--s5); text-align: center; color: var(--muted); }
+.state-box p { margin: 0 0 var(--s2); }
+.state-error { color: var(--danger); }
+.empty p { margin: 0 0 var(--s1); }
 
 /* ---------- grid ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s3); }
@@ -139,6 +189,7 @@ button, input, select { font-family: inherit; font-size: inherit; }
 .card .meta { padding: var(--s2); display: flex; flex-direction: column; gap: 4px; }
 .card .meta .title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .meta .sub { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+.card .meta .when { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
 .empty { padding: var(--s5); text-align: center; color: var(--muted); }
 
@@ -225,4 +276,7 @@ button, input, select { font-family: inherit; font-size: inherit; }
   .topbar { grid-template-columns: 1fr; gap: var(--s2); }
   .layout { grid-template-columns: 1fr; }
   .sidebar { display: none; }
+  .content { padding: var(--s2); }
+  .filter-bar { padding: var(--s2); }
+  .filter-grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 }

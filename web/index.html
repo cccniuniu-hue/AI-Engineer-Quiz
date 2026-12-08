@@ -30,8 +30,9 @@
         <strong>Keepstack</strong>
       </div>
       <div class="search-box">
-        <input id="search" placeholder="Search assets, tags, metadata...">
-        <select id="search-mode" title="Search mode">
+        <input id="search" placeholder="Search assets, tags, metadata..." aria-label="关键词搜索">
+        <!-- Semantic mode ignores the tag/collection filters (design D10), so the selector is hidden; requests stay keyword-only. -->
+        <select id="search-mode" class="hidden" title="Search mode" aria-label="搜索模式">
           <option value="keyword">Keyword</option>
           <option value="semantic">Semantic</option>
         </select>
@@ -58,10 +59,12 @@
         <div id="facets" class="facets">
           <div class="facet-group">
             <h4>Media type</h4>
+            <p class="facet-note" lang="zh-CN">全库统计，不随筛选变化</p>
             <ul id="facet-media"></ul>
           </div>
           <div class="facet-group">
             <h4>Top tags</h4>
+            <p class="facet-note" lang="zh-CN">全库统计，不随筛选变化</p>
             <ul id="facet-tags"></ul>
           </div>
         </div>
@@ -69,20 +72,86 @@
 
       <main class="content">
         <div id="view-library" class="view">
-          <div class="view-head">
-            <h2 id="result-title">Library</h2>
-            <div class="view-controls">
-              <span id="active-filter" class="chip hidden"></span>
-              <select id="sort">
-                <option value="newest">Newest</option>
-                <option value="oldest">Oldest</option>
-                <option value="name">Name</option>
-                <option value="largest">Largest</option>
-              </select>
+          <!-- Filter bar. The keyword is the top-bar #search input; everything else lives here. -->
+          <section id="filter-bar" class="filter-bar" lang="zh-CN" aria-label="筛选条件">
+            <div class="filter-grid">
+              <div class="filter-field">
+                <label for="filter-collection">集合</label>
+                <select id="filter-collection">
+                  <option value="">全部集合</option>
+                </select>
+              </div>
+              <div class="filter-field">
+                <label for="filter-include">包含标签</label>
+                <input id="filter-include" type="text" autocomplete="off" placeholder="输入标签，回车添加">
+              </div>
+              <div class="filter-field">
+                <label for="filter-exclude">排除标签</label>
+                <input id="filter-exclude" type="text" autocomplete="off" placeholder="输入标签，回车添加">
+              </div>
+              <div class="filter-field">
+                <label for="filter-media">类型</label>
+                <select id="filter-media">
+                  <option value="">全部类型</option>
+                  <option value="image">image</option>
+                  <option value="video">video</option>
+                  <option value="audio">audio</option>
+                  <option value="document">document</option>
+                  <option value="other">other</option>
+                </select>
+              </div>
+              <div class="filter-field">
+                <label for="sort">排序</label>
+                <select id="sort">
+                  <option value="newest">最新</option>
+                  <option value="oldest">最早</option>
+                  <option value="name">名称</option>
+                  <option value="largest">最大</option>
+                </select>
+              </div>
+              <div class="filter-field">
+                <label for="page-size">每页</label>
+                <select id="page-size">
+                  <option value="12">12 条</option>
+                  <option value="24" selected>24 条</option>
+                  <option value="48">48 条</option>
+                  <option value="96">96 条</option>
+                </select>
+              </div>
+            </div>
+            <p id="tag-conflict-hint" class="filter-hint hidden" role="status"></p>
+            <div class="filter-active">
+              <span class="filter-active-label">生效条件</span>
+              <div id="active-chips" class="chip-list" aria-live="polite"></div>
+              <button id="btn-clear-all" class="btn btn-ghost" type="button">清除全部</button>
+            </div>
+          </section>
+
+          <div class="view-head result-head" lang="zh-CN">
+            <div class="result-title-group">
+              <h2 id="result-title">素材库</h2>
+              <p id="result-summary" class="result-summary" aria-live="polite">共 <span id="result-total">0</span> 条匹配 · 第 <span id="page-current">1</span> / <span id="page-total">1</span> 页</p>
+            </div>
+            <div class="result-actions">
+              <nav class="pager" aria-label="分页">
+                <button id="btn-prev-page" class="btn" type="button" disabled>上一页</button>
+                <button id="btn-next-page" class="btn" type="button" disabled>下一页</button>
+              </nav>
+              <button id="btn-export-csv" class="btn" type="button" disabled>导出 CSV</button>
             </div>
           </div>
+
+          <!-- List states (used by task 10). Only one is visible at a time. -->
+          <div id="list-loading" class="state-box hidden" lang="zh-CN" role="status" aria-live="polite">加载中…</div>
+          <div id="list-error" class="state-box state-error hidden" lang="zh-CN" role="alert">
+            <p id="list-error-msg"></p>
+            <button id="btn-retry" class="btn" type="button">重试</button>
+          </div>
           <div id="grid" class="grid"></div>
-          <div id="empty" class="empty hidden">No assets yet. Click Upload to get started.</div>
+          <div id="empty" class="empty hidden" lang="zh-CN">
+            <p id="empty-title">没有匹配的素材</p>
+            <p id="empty-hint" class="muted">请调整筛选条件，或点击“清除全部”。</p>
+          </div>
         </div>
 
         <div id="view-collections" class="view hidden">
